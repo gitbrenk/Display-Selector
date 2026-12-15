@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DisplaySelector.App/DisplaySelector.App.csproj" />
+    <Project Path="src/DisplaySelector.Core/DisplaySelector.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DisplaySelector.Core.Tests/DisplaySelector.Core.Tests.csproj" />
+  </Folder>
+</Solution>

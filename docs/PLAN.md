@@ -1,0 +1,131 @@
+# Display Selector: execution plan
+
+Goal: a Windows 11 tray app that switches an external monitor's input (HDMI 1, HDMI 2 and so on) over DDC/CI, shipped as an unsigned per-user installer `.exe`. Requirements, stack and constraints are in `../CLAUDE.md`.
+
+Status key: `[ ]` to do, `[x]` done, `[~]` in progress.
+
+---
+
+## Phase 0: Prove it works on the real monitor (do this first)
+
+The project only works if the target monitor accepts VCP `0x60` writes. Check this before building any UI.
+
+- [x] 0.1 Turn on DDC/CI in the monitor's on-screen menu. (DDC/CI was already on; monitor responded immediately.)
+- [x] 0.2 Write a throwaway console spike (`spikes/DdcSpike`, not shipped) that:
+  - lists physical monitors through `dxva2.dll`
+  - prints the capabilities string
+  - reads VCP `0x60` (current input)
+  - writes VCP `0x60` to another input given on the command line
+- [x] 0.3 Run it on each PC connected to the monitor. Record in the table below: monitor model, capabilities `60(...)` list, current value on each PC, and whether switching *back* works from the inactive PC. (PC A done on 2026-12-15; PC B still to be run by hand.)
+- [x] 0.4 If a write does nothing, use ControlMyMonitor (NirSoft, freeware) to look for vendor-specific values (for example `0x90`/`0x91`). (Not needed — standard values worked.)
+
+**Exit criteria:** from at least one PC, the input switches to the other computer's HDMI port and back. — Met on PC A: wrote `0x60 = 0x11` (HDMI 1), monitor switched away, then wrote `0x60 = 0x0F` (DP 1) while on HDMI 1 and the monitor switched back.
+
+| Monitor model | Capabilities `60(...)` | PC A current value | PC B current value | Switch back from inactive input? | Notes |
+|---|---|---|---|---|---|
+| HP OMEN 34c G2 | `60(0F 11 12)` (DP1, HDMI1, HDMI2) | `0x0F` (DisplayPort 1) | not run yet | Yes (PC A wrote `0x0F` while monitor was on HDMI 1) | Capabilities query intermittently fails with `0xC0262589` and succeeds on retry; current-input readback can return `0x00` right after a switch. Confirms retry + transient-error handling is required. |
+
+---
+
+## Phase 1: Repository and solution skeleton
+
+- [x] 1.1 `git init`, `.gitignore` (bin, obj, artifacts, .vs, *.user), first commit on `main`, then branch `chore/scaffold`. (Deviation: no commit on `main` per CLAUDE.md; the scaffold commit is the first commit on `chore/scaffold`.)
+- [x] 1.2 Create `DisplaySelector.slnx` with:
+  - `src/DisplaySelector.Core` (class library, `net10.0-windows`)
+  - `src/DisplaySelector.App` (WPF, `net10.0-windows`, `UseWPF` + `UseWindowsForms`)
+  - `tests/DisplaySelector.Core.Tests` (xUnit)
+- [x] 1.3 `Directory.Build.props`: `Nullable=enable`, `TreatWarningsAsErrors=true`, `AnalysisLevel=latest-recommended`, `ImplicitUsings=enable`.
+- [x] 1.4 Add packages: `Microsoft.Windows.CsWin32` 0.3.371 and `System.Management` 11.0.1 (Core); the xUnit packages (Tests).
+- [x] 1.5 Check that `dotnet build`, `dotnet test` and `dotnet format --verify-no-changes` all pass. (Build and format pass; no tests yet until Phase 2.)
+
+---
+
+## Phase 2: Core, the DDC/CI layer (TDD where possible)
+
+- [ ] 2.1 **Capabilities parser** (pure, test first):
+  - parse the top-level `vcp(...)` group, handling nested parentheses
+  - pull out the value list for `60`
+  - parse `model(...)` and `mccs_ver(...)` when present
+  - tolerate missing parts, extra whitespace, lowercase or uppercase hex, and a trailing NUL
+  - tests use real capabilities strings saved under `tests/.../Samples/` (add the Phase 0 monitor)
+- [ ] 2.2 **Input catalog**: map the MCCS values (`0x01`–`0x12`, `0x1B`) to display names. Unknown values show as `Input 0xNN`.
+- [ ] 2.3 **Native layer** via CsWin32 (`NativeMethods.txt`): `EnumDisplayMonitors`, `GetMonitorInfo`, `GetNumberOfPhysicalMonitorsFromHMONITOR`, `GetPhysicalMonitorsFromHMONITOR`, `DestroyPhysicalMonitors`, `GetCapabilitiesStringLength`, `CapabilitiesRequestAndCapabilitiesReply`, `GetVCPFeatureAndVCPFeatureReply`, `SetVCPFeature`, `QueryDisplayConfig`, `DisplayConfigGetDeviceInfo`.
+- [ ] 2.4 **`PhysicalMonitor`**: an `IDisposable` wrapper over the handle that always calls `DestroyPhysicalMonitors`.
+- [ ] 2.5 **`DdcClient`**: async methods `GetCapabilitiesAsync`, `GetCurrentInputAsync` (masks `& 0xFF`), `SetInputAsync`. Runs off the UI thread, retries 3 times with ~50 ms between attempts, times out after 5 s, and returns typed errors (`NotSupported`, `NoResponse`).
+- [ ] 2.6 **Monitor identity**: `WmiMonitorID` (decode the UInt16 arrays into name and serial) plus `DisplayConfigGetDeviceInfo(DISPLAYCONFIG_TARGET_DEVICE_NAME)` to match each `HMONITOR` to a WMI instance. Leave out internal panels (`outputTechnology == INTERNAL`).
+- [ ] 2.7 **`IMonitorController`** facade: `ListMonitorsAsync()` returns monitors with their inputs (capabilities merged with user settings) and the current input; `SwitchAsync(monitorId, value)`.
+- [ ] 2.8 **Capabilities cache** keyed by model + serial, stored with the settings and refreshed on demand.
+- [ ] 2.9 **Settings store**: `%APPDATA%\DisplaySelector\settings.json` holds per-monitor input overrides (label, hidden, extra raw values) and start-with-Windows. Unit tests cover round-trip and defaults.
+
+**Exit criteria:** parser and settings tests pass; the spike is rewritten against `DdcClient` and still switches inputs on the real monitor.
+
+---
+
+## Phase 3: App, tray UI and CLI
+
+- [ ] 3.1 Single-instance guard (a named mutex). A second launch with no arguments brings up the first instance's flyout. A launch with CLI arguments runs the command and exits.
+- [ ] 3.2 Tray icon (`NotifyIcon`) with a context menu: Open, Refresh, Settings, Exit.
+- [ ] 3.3 Flyout window (WPF, Fluent theme, follows light and dark mode) placed near the tray:
+  - one section per external monitor (friendly name)
+  - one button per input with its label; the active input is highlighted
+  - a spinner while switching, and an inline error with the "enable DDC/CI in the monitor menu" hint
+  - closes when it loses focus
+- [ ] 3.4 Settings window: rename and hide inputs, add an input by hex value, "Start with Windows" (writes the `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value), "Re-query monitor".
+- [ ] 3.5 CLI: `--list`, `--monitor <index|serial> --input <label|name|0xNN>`. Writes to stdout and returns exit codes (0 success, 1 bad arguments, 2 monitor not found, 3 DDC failure). Needs console attach (`AttachConsole(ATTACH_PARENT_PROCESS)`) because the app is a WinExe.
+- [ ] 3.6 Logging to `%LOCALAPPDATA%\DisplaySelector\logs\`.
+- [ ] 3.7 App icon (`.ico`) for the tray, the exe and the installer.
+
+**Exit criteria:** on the real monitor, switching works from the flyout and from the CLI; labels survive a restart.
+
+---
+
+## Phase 4: Packaging, the unsigned installer
+
+- [ ] 4.1 Install Inno Setup: `winget install JRSoftware.InnoSetup`.
+- [ ] 4.2 Publish profile: self-contained, single file, `win-x64`, `Release`, output to `artifacts/publish`. Optionally add `win-arm64` later.
+- [ ] 4.3 `installer/DisplaySelector.iss`:
+  - `PrivilegesRequired=lowest`, `DefaultDirName={localappdata}\Programs\Display Selector`
+  - Start Menu shortcut; optional desktop shortcut; optional "Start with Windows" task
+  - Uninstaller that also removes the Run key (keeping settings is optional; ask the user)
+  - Fixed `AppId` GUID, version taken from the build
+  - Close the running app before upgrading (`CloseApplications=yes`, or a mutex check)
+  - Output: `artifacts/installer/DisplaySelectorSetup.exe`, **unsigned** (no `SignTool` directive)
+- [ ] 4.4 `build.ps1` at the root runs format check, test, publish and ISCC in one step.
+- [ ] 4.5 README "Installing" section covering SmartScreen **More info → Run anyway**, `Unblock-File`, and the Smart App Control warning (see `CLAUDE.md`). The installer doesn't change any Windows security settings.
+
+**Exit criteria:** on a clean Windows 11 account, `DisplaySelectorSetup.exe` installs without admin rights, the app runs from the Start Menu, and uninstall removes it.
+
+---
+
+## Phase 5: Hardware testing and release
+
+- [ ] 5.1 Manual test matrix (record the results below):
+  - each PC: list inputs, switch to the other PC, switch back (if the monitor allows it)
+  - DDC/CI turned off in the monitor menu: the clear error appears and nothing crashes
+  - monitor unplugged or asleep: error, then recovery after Refresh
+  - two external monitors connected: each one is listed and controlled separately
+  - sleep and resume, display hot-plug: the list refreshes
+  - CLI exit codes
+  - install, upgrade over the old version, uninstall
+- [ ] 5.2 Fix the issues found (with the `superpowers:systematic-debugging` skill).
+- [ ] 5.3 Tag `v1.0.0` and keep `DisplaySelectorSetup.exe` outside the repo (local release, no CI).
+
+| Test | PC A | PC B | Result / notes |
+|---|---|---|---|
+| | | | |
+
+---
+
+## Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Monitor doesn't support DDC/CI input switching (common on TVs and some budget monitors) | Phase 0 checks this first. If it fails, the fallbacks are HDMI-CEC hardware or a hardware KVM switch, outside this app's scope. |
+| Capabilities list is wrong | User can add, hide and rename inputs; raw hex values allowed. |
+| Monitor ignores DDC from an inactive input | Document it; the other PC runs the app to switch back. |
+| Smart App Control blocks the unsigned app | Document it in the README; signing via SignPath Foundation is possible later. |
+| DDC/CI timeouts freeze the UI | All calls are async with timeouts and retries. |
+
+## Out of scope (v1)
+
+HDMI-CEC/TV control, code signing, auto-update, global hotkeys, macOS/Linux companions, Microsoft Store / MSIX packaging.
