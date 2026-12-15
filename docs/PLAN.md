@@ -42,22 +42,24 @@ The project only works if the target monitor accepts VCP `0x60` writes. Check th
 
 ## Phase 2: Core, the DDC/CI layer (TDD where possible)
 
-- [ ] 2.1 **Capabilities parser** (pure, test first):
+- [x] 2.1 **Capabilities parser** (pure, test first):
   - parse the top-level `vcp(...)` group, handling nested parentheses
   - pull out the value list for `60`
   - parse `model(...)` and `mccs_ver(...)` when present
   - tolerate missing parts, extra whitespace, lowercase or uppercase hex, and a trailing NUL
   - tests use real capabilities strings saved under `tests/.../Samples/` (add the Phase 0 monitor)
-- [ ] 2.2 **Input catalog**: map the MCCS values (`0x01`–`0x12`, `0x1B`) to display names. Unknown values show as `Input 0xNN`.
-- [ ] 2.3 **Native layer** via CsWin32 (`NativeMethods.txt`): `EnumDisplayMonitors`, `GetMonitorInfo`, `GetNumberOfPhysicalMonitorsFromHMONITOR`, `GetPhysicalMonitorsFromHMONITOR`, `DestroyPhysicalMonitors`, `GetCapabilitiesStringLength`, `CapabilitiesRequestAndCapabilitiesReply`, `GetVCPFeatureAndVCPFeatureReply`, `SetVCPFeature`, `QueryDisplayConfig`, `DisplayConfigGetDeviceInfo`.
-- [ ] 2.4 **`PhysicalMonitor`**: an `IDisposable` wrapper over the handle that always calls `DestroyPhysicalMonitors`.
-- [ ] 2.5 **`DdcClient`**: async methods `GetCapabilitiesAsync`, `GetCurrentInputAsync` (masks `& 0xFF`), `SetInputAsync`. Runs off the UI thread, retries 3 times with ~50 ms between attempts, times out after 5 s, and returns typed errors (`NotSupported`, `NoResponse`).
-- [ ] 2.6 **Monitor identity**: `WmiMonitorID` (decode the UInt16 arrays into name and serial) plus `DisplayConfigGetDeviceInfo(DISPLAYCONFIG_TARGET_DEVICE_NAME)` to match each `HMONITOR` to a WMI instance. Leave out internal panels (`outputTechnology == INTERNAL`).
-- [ ] 2.7 **`IMonitorController`** facade: `ListMonitorsAsync()` returns monitors with their inputs (capabilities merged with user settings) and the current input; `SwitchAsync(monitorId, value)`.
-- [ ] 2.8 **Capabilities cache** keyed by model + serial, stored with the settings and refreshed on demand.
-- [ ] 2.9 **Settings store**: `%APPDATA%\DisplaySelector\settings.json` holds per-monitor input overrides (label, hidden, extra raw values) and start-with-Windows. Unit tests cover round-trip and defaults.
+- [x] 2.2 **Input catalog**: map the MCCS values (`0x01`–`0x12`, `0x1B`) to display names. Unknown values show as `Input 0xNN`.
+- [x] 2.3 **Native layer** via CsWin32 (`NativeMethods.txt`): `EnumDisplayMonitors`, `GetMonitorInfo`, `GetNumberOfPhysicalMonitorsFromHMONITOR`, `GetPhysicalMonitorsFromHMONITOR`, `DestroyPhysicalMonitors`, `GetCapabilitiesStringLength`, `CapabilitiesRequestAndCapabilitiesReply`, `GetVCPFeatureAndVCPFeatureReply`, `SetVCPFeature`, `GetDisplayConfigBufferSizes`, `QueryDisplayConfig`, `DisplayConfigGetDeviceInfo`.
+- [x] 2.4 **`PhysicalMonitor`**: an `IDisposable` wrapper over the handle that always calls `DestroyPhysicalMonitors`.
+- [x] 2.5 **`DdcClient`**: async methods `GetCapabilitiesAsync`, `GetCurrentInputAsync` (masks `& 0xFF`), `SetInputAsync`. Runs off the UI thread, retries 3 times with ~50 ms between attempts, times out after 10 s, and returns typed errors (`NotSupported`, `NoResponse`).
+  - Deviation from the 5 s timeout: the real OMEN 34c G2 takes ~6.7 s to answer `GetCapabilitiesStringLength`, so 5 s always timed out. The default timeout is 10 s.
+- [x] 2.6 **Monitor identity**: `WmiMonitorID` (decode the UInt16 arrays into name and serial) plus `DisplayConfigGetDeviceInfo(DISPLAYCONFIG_TARGET_DEVICE_NAME)` to match each `HMONITOR` to a WMI instance. Leave out internal panels (`outputTechnology == INTERNAL`).
+  - The buffer sizes must come from `GetDisplayConfigBufferSizes`; calling `QueryDisplayConfig` with null buffers returns `ERROR_INVALID_PARAMETER`.
+- [x] 2.7 **`IMonitorController`** facade: `ListMonitorsAsync()` returns monitors with their inputs (capabilities merged with user settings) and the current input; `SwitchAsync(monitorId, value)`.
+- [x] 2.8 **Capabilities cache** keyed by model + serial, stored with the settings and refreshed on demand.
+- [x] 2.9 **Settings store**: `%APPDATA%\DisplaySelector\settings.json` holds per-monitor input overrides (label, hidden, extra raw values) and start-with-Windows. Unit tests cover round-trip and defaults.
 
-**Exit criteria:** parser and settings tests pass; the spike is rewritten against `DdcClient` and still switches inputs on the real monitor.
+**Exit criteria:** parser and settings tests pass; the spike is rewritten against `DdcClient` and still switches inputs on the real monitor. — Met: 59 tests pass; rewritten spike resolved OMEN 34c G2 / CNC50818J8, cached list ran in ~180 ms, and switching `0x11` then back to `0x0F` succeeded with current input reading `0x0F`.
 
 ---
 

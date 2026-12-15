@@ -1,0 +1,5 @@
+root = false
+
+[*.cs]
+# Underscores are the readable convention for test method names.
+dotnet_diagnostic.CA1707.severity = none

@@ -1,0 +1,1 @@
+(prot(monitor)type(LCD)model(Test Monitor)vcp(02 E1(02(00 01) 60(AA BB)) 60(0F 11 12) 62)mccs_ver(2.1))

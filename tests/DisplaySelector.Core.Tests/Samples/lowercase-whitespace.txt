@@ -1,0 +1,1 @@
+( prot(monitor) type( lcd ) model( Test Monitor ) vcp( 60 ( 0f 11 12 ) 62 ) mccs_ver( 2.1 ) )

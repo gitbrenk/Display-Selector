@@ -1,0 +1,1 @@
+(prot(monitor)type(LCD)model(Simple)cmds(01 02))

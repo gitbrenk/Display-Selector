@@ -1,0 +1,1 @@
+(prot(monitor)type(LCD)model(Partial)vcp(60(0F 11 12) 62

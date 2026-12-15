@@ -1,0 +1,1 @@
+(prot(monitor)type(LCD)vcp(60(0F ZZ 12 100 1)))
