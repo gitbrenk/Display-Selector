@@ -84,25 +84,26 @@ The project only works if the target monitor accepts VCP `0x60` writes. Check th
 
 ## Phase 4: Packaging, the unsigned installer
 
-- [ ] 4.1 Install Inno Setup: `winget install JRSoftware.InnoSetup`.
-- [ ] 4.2 Publish profile: self-contained, single file, `win-x64`, `Release`, output to `artifacts/publish`. Optionally add `win-arm64` later.
-- [ ] 4.3 `installer/DisplaySelector.iss`:
+- [x] 4.1 Install Inno Setup: `winget install JRSoftware.InnoSetup`. (Installed 6.7.3 per-user to `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`; `build.ps1` checks that path as well as Program Files.)
+- [x] 4.2 Publish profile: self-contained, single file, `win-x64`, `Release`, output to `artifacts/publish`. Optionally add `win-arm64` later. (`Properties/PublishProfiles/win-x64.pubxml`; `IncludeNativeLibrariesForSelfExtract` and Release `DebugType=embedded` so the output is a single `DisplaySelector.exe`, ~173 MB.)
+- [x] 4.3 `installer/DisplaySelector.iss`:
   - `PrivilegesRequired=lowest`, `DefaultDirName={localappdata}\Programs\Display Selector`
   - Start Menu shortcut; optional desktop shortcut; optional "Start with Windows" task
   - Uninstaller that also removes the Run key (keeping settings is optional; ask the user)
   - Fixed `AppId` GUID, version taken from the build
   - Close the running app before upgrading (`CloseApplications=yes`, or a mutex check)
   - Output: `artifacts/installer/DisplaySelectorSetup.exe`, **unsigned** (no `SignTool` directive)
-- [ ] 4.4 `build.ps1` at the root runs format check, test, publish and ISCC in one step.
-- [ ] 4.5 README "Installing" section covering SmartScreen **More info → Run anyway**, `Unblock-File`, and the Smart App Control warning (see `CLAUDE.md`). The installer doesn't change any Windows security settings.
+  - Implemented: mutex check in `PrepareToInstall` with a clear "exit from the tray menu" message; uninstaller removes `HKCU\...\Run\DisplaySelector` and asks (interactive) whether to delete `%APPDATA%\DisplaySelector` and `%LOCALAPPDATA%\DisplaySelector` (silent uninstall keeps them).
+- [x] 4.4 `build.ps1` at the root runs format check, test, publish and ISCC in one step. (Verified; outputs `artifacts/installer/DisplaySelectorSetup.exe`, ~51 MB.)
+- [x] 4.5 README "Installing" section covering SmartScreen **More info → Run anyway**, `Unblock-File`, and the Smart App Control warning (see `CLAUDE.md`). The installer doesn't change any Windows security settings.
 
-**Exit criteria:** on a clean Windows 11 account, `DisplaySelectorSetup.exe` installs without admin rights, the app runs from the Start Menu, and uninstall removes it.
+**Exit criteria:** on a clean Windows 11 account, `DisplaySelectorSetup.exe` installs without admin rights, the app runs from the Start Menu, and uninstall removes it. — Verified on the current non-elevated user account (not a freshly created account): installer log shows "Administrative install mode: No", files go to `%LOCALAPPDATA%\Programs\Display Selector`, Start Menu shortcuts created, installed exe launched from the Start Menu shortcut, upgrade over the existing install succeeded, reinstall while the app is running was blocked with the exit message (exit 7), silent uninstall removed app, shortcuts, uninstall entry and the Run key while keeping settings/logs. Installer signature: NotSigned.
 
 ---
 
 ## Phase 5: Hardware testing and release
 
-- [ ] 5.1 Manual test matrix (record the results below):
+- [~] 5.1 Manual test matrix (record the results below):
   - each PC: list inputs, switch to the other PC, switch back (if the monitor allows it)
   - DDC/CI turned off in the monitor menu: the clear error appears and nothing crashes
   - monitor unplugged or asleep: error, then recovery after Refresh
@@ -110,12 +111,23 @@ The project only works if the target monitor accepts VCP `0x60` writes. Check th
   - sleep and resume, display hot-plug: the list refreshes
   - CLI exit codes
   - install, upgrade over the old version, uninstall
-- [ ] 5.2 Fix the issues found (with the `superpowers:systematic-debugging` skill).
+- [x] 5.2 Fix the issues found (with the `superpowers:systematic-debugging` skill). (Fixed during development: `GetDisplayConfigBufferSizes` instead of null-buffer `QueryDisplayConfig`; 10 s DDC timeout because the monitor takes ~6.7 s for capabilities; Fluent dynamic theme brushes because the system is in dark mode; AllowSetForegroundWindow for second-instance activation.)
 - [ ] 5.3 Tag `v1.0.0` and keep `DisplaySelectorSetup.exe` outside the repo (local release, no CI).
 
 | Test | PC A | PC B | Result / notes |
 |---|---|---|---|
-| | | | |
+| List inputs | PASS | not run | OMEN 34c G2, serial CNC50818J8, `60(0F 11 12)` → DisplayPort 1, HDMI 1, HDMI 2. PC B still needs a manual run. |
+| Switch to other PC's input | PASS | not run | Flyout click and CLI `--input "HDMI 1"` both wrote `0x11`; monitor switched away (DDC readback then returns `0x00`). |
+| Switch back from inactive input | PASS | not run | Flyout click and CLI `0x0F` while on HDMI 1 both brought the monitor back; readback may return garbage briefly after switching. |
+| DDC/CI turned off in monitor menu | not run | not run | Needs manual OSD change; error mapping covered by `DdcClient` unit tests. |
+| Monitor unplugged / asleep | not run | not run | Needs manual hardware action. |
+| Two external monitors | not run | not run | Only one external monitor available on this PC. |
+| Sleep/resume, display hot-plug | not run | not run | Needs manual action; flyout Refresh triggers rediscovery. |
+| CLI exit codes | PASS (partial) | not run | 0 (`--list`, switch), 1 (bad args / unknown input), 2 (unknown monitor) verified; 3 (`DdcException`) covered by unit tests, not triggered on hardware. |
+| Install / upgrade / uninstall | PASS | n/a | Silent per-user install as non-elevated user, Start Menu shortcut launch, reinstall blocked while running, upgrade over existing, silent uninstall removed files/shortcut/Run key and kept settings. Not run on a clean Windows account. |
+| Settings: rename/hide/add/Start with Windows/Re-query | PASS | n/a | Verified in UI; labels survived app restart; Run value created and removed; Re-query refreshed cache timestamp. |
+| Single instance | PASS | n/a | Second no-arg launch exited 0 and brought up the first instance's flyout. |
+| Tray icon and menu | PASS | n/a | Left click opened flyout; context menu Exit exited with code 0. |
 
 ---
 
