@@ -10,9 +10,8 @@ internal static class Program
     public static async Task<int> Main(string[] args)
     {
         var settingsPath = Path.Combine(Path.GetTempPath(), "DdcSpike", "settings.json");
-        var store = new SettingsStore(settingsPath);
-        var settings = store.Load();
-        var controller = new MonitorController(settings, store);
+        var settingsService = new SettingsService(new SettingsStore(settingsPath));
+        var controller = new MonitorController(settingsService);
 
         try
         {

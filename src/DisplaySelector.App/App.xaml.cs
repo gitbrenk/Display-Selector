@@ -22,8 +22,7 @@ public partial class App : System.Windows.Application, IDisposable
     private RegisteredWaitHandle? _showFlyoutRegistration;
     private ILoggerFactory? _loggerFactory;
     private ILogger? _logger;
-    private SettingsStore _store = null!;
-    private AppSettings _settings = new();
+    private SettingsService _settingsService = null!;
     private MonitorController _controller = null!;
     private TrayIconService? _trayIcon;
     private FlyoutWindow? _flyout;
@@ -43,9 +42,11 @@ public partial class App : System.Windows.Application, IDisposable
             return;
         }
 
+        _showFlyoutEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowFlyoutEventName);
         if (!AcquireSingleInstance())
         {
-            SignalExistingInstance();
+            ForegroundWindow.AllowForegroundActivation();
+            _showFlyoutEvent.Set();
             Shutdown(0);
             return;
         }
@@ -54,7 +55,6 @@ public partial class App : System.Windows.Application, IDisposable
         InitializeServices();
         _logger!.AppStarting();
 
-        _showFlyoutEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowFlyoutEventName);
         _showFlyoutRegistration = ThreadPool.RegisterWaitForSingleObject(
             _showFlyoutEvent,
             (_, _) => Dispatcher.BeginInvoke(ShowFlyout),
@@ -164,9 +164,8 @@ public partial class App : System.Windows.Application, IDisposable
             builder.AddConsole(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
         });
         _logger = _loggerFactory.CreateLogger("DisplaySelector");
-        _store = new SettingsStore();
-        _settings = _store.Load();
-        _controller = new MonitorController(_settings, _store);
+        _settingsService = new SettingsService(new SettingsStore());
+        _controller = new MonitorController(_settingsService);
     }
 
     private bool AcquireSingleInstance()
@@ -180,20 +179,6 @@ public partial class App : System.Windows.Application, IDisposable
         }
 
         return createdNew;
-    }
-
-    private static void SignalExistingInstance()
-    {
-        try
-        {
-            ForegroundWindow.AllowForegroundActivation();
-            using var showEvent = EventWaitHandle.OpenExisting(ShowFlyoutEventName);
-            showEvent.Set();
-        }
-        catch (WaitHandleCannotBeOpenedException)
-        {
-            // The first instance is not ready yet; nothing else to do.
-        }
     }
 
     private void ShowFlyout()
@@ -232,7 +217,7 @@ public partial class App : System.Windows.Application, IDisposable
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_controller, _settings, _store, _logger);
+        _settingsWindow = new SettingsWindow(_controller, _settingsService, _logger);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
     }

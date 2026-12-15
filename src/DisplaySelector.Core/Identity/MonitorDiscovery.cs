@@ -1,5 +1,4 @@
 using DisplaySelector.Core.Ddc;
-using Windows.Win32.Devices.Display;
 using Windows.Win32.Graphics.Gdi;
 
 namespace DisplaySelector.Core.Identity;
@@ -37,8 +36,7 @@ internal static class MonitorDiscovery
                 var target = targets.FirstOrDefault(
                     t => string.Equals(t.GdiDeviceName, gdiName, StringComparison.OrdinalIgnoreCase));
 
-                if (target is not null
-                    && target.OutputTechnology == DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL)
+                if (target is not null && MonitorOutputClassifier.IsInternal(target.OutputTechnology))
                 {
                     entry.Monitor.Dispose();
                     continue;

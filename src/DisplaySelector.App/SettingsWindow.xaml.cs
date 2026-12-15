@@ -15,8 +15,7 @@ namespace DisplaySelector.App;
 public partial class SettingsWindow : Window, INotifyPropertyChanged
 {
     private readonly IMonitorController _controller;
-    private readonly AppSettings _settings;
-    private readonly SettingsStore _store;
+    private readonly SettingsService _settingsService;
     private readonly ILogger _logger;
     private bool _startWithWindows;
     private bool _isLoading;
@@ -24,15 +23,13 @@ public partial class SettingsWindow : Window, INotifyPropertyChanged
 
     public SettingsWindow(
         IMonitorController controller,
-        AppSettings settings,
-        SettingsStore store,
+        SettingsService settingsService,
         ILogger logger)
     {
         _controller = controller;
-        _settings = settings;
-        _store = store;
+        _settingsService = settingsService;
         _logger = logger;
-        _startWithWindows = settings.StartWithWindows;
+        _startWithWindows = StartupRegistration.IsEnabled();
         InitializeComponent();
         DataContext = this;
         Loaded += async (_, _) => await LoadMonitorsAsync();
@@ -143,28 +140,27 @@ public partial class SettingsWindow : Window, INotifyPropertyChanged
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
+        var monitorSettings = new Dictionary<string, MonitorSettings>();
         foreach (var monitor in Monitors)
         {
-            var monitorSettings = new MonitorSettings();
+            var settings = new MonitorSettings();
             foreach (var input in monitor.Inputs)
             {
                 var label = string.IsNullOrWhiteSpace(input.Label) ? null : input.Label.Trim();
-                monitorSettings.Inputs[input.Value] = new InputOverride
+                settings.Inputs[input.Value] = new InputOverride
                 {
                     Label = label,
                     Hidden = input.Hidden,
                 };
             }
 
-            _settings.Monitors[monitor.Key] = monitorSettings;
+            monitorSettings[monitor.Key] = settings;
         }
-
-        _settings.StartWithWindows = StartWithWindows;
 
         try
         {
-            _store.Save(_settings);
             StartupRegistration.Apply(StartWithWindows);
+            _settingsService.SaveUserSettings(monitorSettings, StartWithWindows);
         }
         catch (IOException ex)
         {

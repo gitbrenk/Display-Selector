@@ -8,13 +8,14 @@ namespace DisplaySelector.Core.Ddc;
 
 /// <summary>
 /// Owns a physical monitor handle returned by <c>GetPhysicalMonitorsFromHMONITOR</c>.
-/// The handle is always released with <c>DestroyPhysicalMonitors</c>.
+/// The handle is always released with <c>DestroyPhysicalMonitors</c>, deferred until any
+/// in-flight native call on the handle has returned.
 /// </summary>
 public sealed class PhysicalMonitor : IPhysicalMonitor
 {
+    private readonly InFlightGuard _guard = new();
     private PHYSICAL_MONITOR _native;
     private HANDLE _handle;
-    private bool _disposed;
 
     internal PhysicalMonitor(PHYSICAL_MONITOR native)
     {
@@ -27,90 +28,111 @@ public sealed class PhysicalMonitor : IPhysicalMonitor
 
     public unsafe string GetCapabilitiesString()
     {
-        ThrowIfDisposed();
-
-        uint length;
-        var status = PInvoke.GetCapabilitiesStringLength(_handle, &length);
-        if (status == 0)
+        _guard.Enter();
+        try
         {
-            throw new DdcNativeException(nameof(PInvoke.GetCapabilitiesStringLength), Marshal.GetLastWin32Error());
-        }
+            uint length;
+            var status = PInvoke.GetCapabilitiesStringLength(_handle, &length);
+            if (status == 0)
+            {
+                throw new DdcNativeException(nameof(PInvoke.GetCapabilitiesStringLength), Marshal.GetLastWin32Error());
+            }
 
-        if (length == 0)
+            if (length == 0)
+            {
+                return string.Empty;
+            }
+
+            var buffer = new byte[length];
+            fixed (byte* pointer = buffer)
+            {
+                status = PInvoke.CapabilitiesRequestAndCapabilitiesReply(_handle, pointer, length);
+            }
+
+            if (status == 0)
+            {
+                throw new DdcNativeException(
+                    nameof(PInvoke.CapabilitiesRequestAndCapabilitiesReply),
+                    Marshal.GetLastWin32Error());
+            }
+
+            var nullIndex = Array.IndexOf(buffer, (byte)0);
+            var count = nullIndex >= 0 ? nullIndex : buffer.Length;
+            return Encoding.ASCII.GetString(buffer, 0, count);
+        }
+        finally
         {
-            return string.Empty;
+            if (_guard.Exit())
+            {
+                DestroyNative();
+            }
         }
-
-        var buffer = new byte[length];
-        fixed (byte* pointer = buffer)
-        {
-            status = PInvoke.CapabilitiesRequestAndCapabilitiesReply(_handle, pointer, length);
-        }
-
-        if (status == 0)
-        {
-            throw new DdcNativeException(
-                nameof(PInvoke.CapabilitiesRequestAndCapabilitiesReply),
-                Marshal.GetLastWin32Error());
-        }
-
-        var nullIndex = Array.IndexOf(buffer, (byte)0);
-        var count = nullIndex >= 0 ? nullIndex : buffer.Length;
-        return Encoding.ASCII.GetString(buffer, 0, count);
     }
 
     public unsafe (uint CurrentValue, uint MaximumValue) GetVcpFeature(byte code)
     {
-        ThrowIfDisposed();
-
-        uint currentValue = 0;
-        uint maximumValue = 0;
-        var status = PInvoke.GetVCPFeatureAndVCPFeatureReply(
-            _handle,
-            code,
-            null,
-            &currentValue,
-            &maximumValue);
-        if (status == 0)
+        _guard.Enter();
+        try
         {
-            throw new DdcNativeException(
-                nameof(PInvoke.GetVCPFeatureAndVCPFeatureReply),
-                Marshal.GetLastWin32Error());
-        }
+            uint currentValue = 0;
+            uint maximumValue = 0;
+            var status = PInvoke.GetVCPFeatureAndVCPFeatureReply(
+                _handle,
+                code,
+                null,
+                &currentValue,
+                &maximumValue);
+            if (status == 0)
+            {
+                throw new DdcNativeException(
+                    nameof(PInvoke.GetVCPFeatureAndVCPFeatureReply),
+                    Marshal.GetLastWin32Error());
+            }
 
-        return (currentValue, maximumValue);
+            return (currentValue, maximumValue);
+        }
+        finally
+        {
+            if (_guard.Exit())
+            {
+                DestroyNative();
+            }
+        }
     }
 
     public unsafe void SetVcpFeature(byte code, uint value)
     {
-        ThrowIfDisposed();
-
-        var status = PInvoke.SetVCPFeature(_handle, code, value);
-        if (status == 0)
+        _guard.Enter();
+        try
         {
-            throw new DdcNativeException(nameof(PInvoke.SetVCPFeature), Marshal.GetLastWin32Error());
+            var status = PInvoke.SetVCPFeature(_handle, code, value);
+            if (status == 0)
+            {
+                throw new DdcNativeException(nameof(PInvoke.SetVCPFeature), Marshal.GetLastWin32Error());
+            }
+        }
+        finally
+        {
+            if (_guard.Exit())
+            {
+                DestroyNative();
+            }
         }
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        if (_guard.RequestDispose())
         {
-            return;
-        }
-
-        _disposed = true;
-        try
-        {
-            var array = new[] { _native };
-            PInvoke.DestroyPhysicalMonitors(array.AsSpan());
-        }
-        finally
-        {
-            _native = default;
-            _handle = default;
+            DestroyNative();
         }
     }
 
-    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
+    private void DestroyNative()
+    {
+        var array = new[] { _native };
+        PInvoke.DestroyPhysicalMonitors(array.AsSpan());
+        _native = default;
+        _handle = default;
+    }
 }

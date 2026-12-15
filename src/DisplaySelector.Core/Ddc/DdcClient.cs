@@ -63,11 +63,19 @@ public sealed class DdcClient
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        var workerCts = new CancellationTokenSource();
+        var workerToken = workerCts.Token;
+
         var task = Task.Run(async () =>
         {
             DdcNativeException? last = null;
             for (var attempt = 1; attempt <= _maxAttempts; attempt++)
             {
+                if (workerToken.IsCancellationRequested)
+                {
+                    return default!;
+                }
+
                 try
                 {
                     return operation();
@@ -75,11 +83,26 @@ public sealed class DdcClient
                 catch (DdcNativeException ex)
                 {
                     last = ex;
-                    if (attempt < _maxAttempts)
-                    {
-                        await Task.Delay(_retryDelay).ConfigureAwait(false);
-                    }
                 }
+
+                if (attempt == _maxAttempts)
+                {
+                    break;
+                }
+
+                try
+                {
+                    await Task.Delay(_retryDelay, workerToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return default!;
+                }
+            }
+
+            if (workerToken.IsCancellationRequested)
+            {
+                return default!;
             }
 
             throw DdcException.Create(error, last);
@@ -91,7 +114,25 @@ public sealed class DdcClient
         }
         catch (TimeoutException ex)
         {
+            workerCts.Cancel();
             throw DdcException.Create(error, ex);
+        }
+        catch (OperationCanceledException)
+        {
+            workerCts.Cancel();
+            throw;
+        }
+        finally
+        {
+            _ = task.ContinueWith(
+                completed =>
+                {
+                    _ = completed.Exception;
+                    workerCts.Dispose();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         }
     }
 }

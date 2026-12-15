@@ -75,6 +75,57 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void Update_ReloadsLatestFileAndPreservesOtherWritersChanges()
+    {
+        var guiStore = new SettingsStore(SettingsPath);
+        guiStore.Save(new AppSettings
+        {
+            Monitors =
+            {
+                ["k"] = new MonitorSettings
+                {
+                    Inputs = { [0x11] = new InputOverride { Label = "Work laptop" } },
+                },
+            },
+        });
+
+        var cliStore = new SettingsStore(SettingsPath);
+        var updated = cliStore.Update(settings =>
+        {
+            settings.Capabilities["k"] = new CachedCapabilities
+            {
+                Model = "M",
+                InputSources = [0x0F],
+            };
+            return settings;
+        });
+
+        var loaded = new SettingsStore(SettingsPath).Load();
+        Assert.Equal("Work laptop", loaded.Monitors["k"].Inputs[0x11].Label);
+        Assert.Equal(new byte[] { 0x0F }, loaded.Capabilities["k"].InputSources);
+        Assert.Equal("M", updated.Capabilities["k"].Model);
+    }
+
+    [Fact]
+    public async Task Update_ParallelCalls_DoNotLoseUpdates()
+    {
+        var tasks = Enumerable.Range(0, 8).Select(index => Task.Run(() =>
+        {
+            var store = new SettingsStore(SettingsPath);
+            store.Update(settings =>
+            {
+                settings.Capabilities[$"key{index}"] = new CachedCapabilities { Model = $"M{index}" };
+                return settings;
+            });
+        }));
+
+        await Task.WhenAll(tasks);
+
+        var loaded = new SettingsStore(SettingsPath).Load();
+        Assert.Equal(8, loaded.Capabilities.Count);
+    }
+
+    [Fact]
     public void Load_CorruptJson_ReturnsDefaults()
     {
         Directory.CreateDirectory(_directory);

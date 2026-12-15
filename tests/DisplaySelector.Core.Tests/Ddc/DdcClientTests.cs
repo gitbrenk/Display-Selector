@@ -124,6 +124,26 @@ public class DdcClientTests
     }
 
     [Fact]
+    public async Task Call_ExceedsTimeout_DoesNotRetryAfterTimeout()
+    {
+        var monitor = new FakePhysicalMonitor
+        {
+            BlockFor = TimeSpan.FromMilliseconds(120),
+            VcpFailuresRemaining = 10,
+        };
+        var client = new DdcClient(
+            maxAttempts: 3,
+            retryDelay: TimeSpan.FromMilliseconds(5),
+            timeout: TimeSpan.FromMilliseconds(30));
+
+        var exception = await Assert.ThrowsAsync<DdcException>(() => client.GetCurrentInputAsync(monitor));
+
+        Assert.Equal(DdcError.NoResponse, exception.Code);
+        await Task.Delay(600);
+        Assert.Equal(1, monitor.VcpCalls);
+    }
+
+    [Fact]
     public async Task CancelledCall_ThrowsOperationCanceled()
     {
         using var cts = new CancellationTokenSource();

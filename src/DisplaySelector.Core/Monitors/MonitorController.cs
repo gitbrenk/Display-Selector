@@ -8,17 +8,13 @@ namespace DisplaySelector.Core.Monitors;
 
 public sealed class MonitorController : IMonitorController
 {
-    private readonly AppSettings _settings;
-    private readonly SettingsStore _store;
+    private readonly SettingsService _settingsService;
     private readonly DdcClient _ddcClient;
-    private readonly Lock _settingsLock = new();
 
-    public MonitorController(AppSettings settings, SettingsStore store, DdcClient? ddcClient = null)
+    public MonitorController(SettingsService settingsService, DdcClient? ddcClient = null)
     {
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(store);
-        _settings = settings;
-        _store = store;
+        ArgumentNullException.ThrowIfNull(settingsService);
+        _settingsService = settingsService;
         _ddcClient = ddcClient ?? new DdcClient();
     }
 
@@ -100,13 +96,8 @@ public sealed class MonitorController : IMonitorController
         var identity = monitor.Identity;
         var key = identity.CapabilitiesKey;
 
-        MonitorSettings? monitorSettings;
-        CachedCapabilities? cached;
-        lock (_settingsLock)
-        {
-            _settings.Monitors.TryGetValue(key, out monitorSettings);
-            _settings.Capabilities.TryGetValue(key, out cached);
-        }
+        var (monitorSettings, cached) = _settingsService.Read(settings =>
+            (settings.Monitors.GetValueOrDefault(key), settings.Capabilities.GetValueOrDefault(key)));
 
         DdcError? error = null;
         IReadOnlyList<byte> capabilityInputs;
@@ -148,28 +139,25 @@ public sealed class MonitorController : IMonitorController
 
     private void CacheCapabilities(string key, string identityModel, MonitorCapabilities parsed)
     {
-        lock (_settingsLock)
+        var cached = new CachedCapabilities
         {
-            _settings.Capabilities[key] = new CachedCapabilities
-            {
-                Model = parsed.Model ?? identityModel,
-                MccsVersion = parsed.MccsVersion,
-                InputSources = [.. parsed.InputSources],
-                RetrievedAt = DateTimeOffset.UtcNow,
-            };
+            Model = parsed.Model ?? identityModel,
+            MccsVersion = parsed.MccsVersion,
+            InputSources = [.. parsed.InputSources],
+            RetrievedAt = DateTimeOffset.UtcNow,
+        };
 
-            try
-            {
-                _store.Save(_settings);
-            }
-            catch (IOException)
-            {
-                // Caching is best-effort; a failed write must not stop monitor listing.
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Same as above.
-            }
+        try
+        {
+            _settingsService.UpdateCapabilities(key, cached);
+        }
+        catch (IOException)
+        {
+            // Caching is best-effort; a failed write must not stop monitor listing.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Same as above.
         }
     }
 

@@ -111,8 +111,8 @@ The project only works if the target monitor accepts VCP `0x60` writes. Check th
   - sleep and resume, display hot-plug: the list refreshes
   - CLI exit codes
   - install, upgrade over the old version, uninstall
-- [x] 5.2 Fix the issues found (with the `superpowers:systematic-debugging` skill). (Fixed during development: `GetDisplayConfigBufferSizes` instead of null-buffer `QueryDisplayConfig`; 10 s DDC timeout because the monitor takes ~6.7 s for capabilities; Fluent dynamic theme brushes because the system is in dark mode; AllowSetForegroundWindow for second-instance activation.)
-- [ ] 5.3 Tag `v1.0.0` and keep `DisplaySelectorSetup.exe` outside the repo (local release, no CI).
+- [x] 5.2 Fix the issues found (with the `superpowers:systematic-debugging` skill). (Fixed during development: `GetDisplayConfigBufferSizes` instead of null-buffer `QueryDisplayConfig`; 10 s DDC timeout because the monitor takes ~6.7 s for capabilities; Fluent dynamic theme brushes because the system is in dark mode; AllowSetForegroundWindow for second-instance activation. Final code review fixes: DDC timeout now cancels the worker and stops retrying, and `PhysicalMonitor` defers `DestroyPhysicalMonitors` while a native call is in flight; all settings writes go through `SettingsService` + `SettingsStore.Update` (cross-process mutex, unique temp file, reload-merge) so CLI cache writes and GUI saves cannot clobber each other; the Settings checkbox reads the actual `HKCU\...\Run` state and is applied before saving; the single-instance event is created before slow startup; internal panels are filtered for INTERNAL, DISPLAYPORT_EMBEDDED, LVDS and UDI_EMBEDDED. 96 tests pass.)
+- [x] 5.3 Tag `v1.0.0` and keep `DisplaySelectorSetup.exe` outside the repo (local release, no CI). (Tag on the release commit; installer at `artifacts/installer/DisplaySelectorSetup.exe`, under gitignored `artifacts/`, not committed.)
 
 | Test | PC A | PC B | Result / notes |
 |---|---|---|---|
