@@ -1,3 +1,5 @@
+AttachConsole
+AllowSetForegroundWindow
 EnumDisplayMonitors
 GetMonitorInfo
 MONITORINFOEXW

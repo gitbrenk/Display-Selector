@@ -143,7 +143,7 @@ public sealed class MonitorController : IMonitorController
         }
 
         var inputs = InputListBuilder.Build(capabilityInputs, monitorSettings);
-        return new MonitorInfo(identity.Id, identity.Model, identity.Serial, inputs, currentInput, error);
+        return new MonitorInfo(identity.Id, key, identity.Model, identity.Serial, inputs, currentInput, error);
     }
 
     private void CacheCapabilities(string key, string identityModel, MonitorCapabilities parsed)

@@ -3,3 +3,5 @@ root = false
 [*.cs]
 # Underscores are the readable convention for test method names.
 dotnet_diagnostic.CA1707.severity = none
+# Inline literal arrays in test data are fine.
+dotnet_diagnostic.CA1861.severity = none

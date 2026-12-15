@@ -65,19 +65,20 @@ The project only works if the target monitor accepts VCP `0x60` writes. Check th
 
 ## Phase 3: App, tray UI and CLI
 
-- [ ] 3.1 Single-instance guard (a named mutex). A second launch with no arguments brings up the first instance's flyout. A launch with CLI arguments runs the command and exits.
-- [ ] 3.2 Tray icon (`NotifyIcon`) with a context menu: Open, Refresh, Settings, Exit.
-- [ ] 3.3 Flyout window (WPF, Fluent theme, follows light and dark mode) placed near the tray:
+- [x] 3.1 Single-instance guard (a named mutex). A second launch with no arguments brings up the first instance's flyout. A launch with CLI arguments runs the command and exits. (Named mutex + named event; verified the second no-arg launch exits 0 and signals the first instance's flyout.)
+- [x] 3.2 Tray icon (`NotifyIcon`) with a context menu: Open, Refresh, Settings, Exit. (Verified by clicking the icon from the taskbar overflow: flyout opened and became the foreground window; Exit closed the app cleanly and logged exit code 0.)
+- [x] 3.3 Flyout window (WPF, Fluent theme, follows light and dark mode) placed near the tray:
   - one section per external monitor (friendly name)
   - one button per input with its label; the active input is highlighted
   - a spinner while switching, and an inline error with the "enable DDC/CI in the monitor menu" hint
   - closes when it loses focus
-- [ ] 3.4 Settings window: rename and hide inputs, add an input by hex value, "Start with Windows" (writes the `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value), "Re-query monitor".
-- [ ] 3.5 CLI: `--list`, `--monitor <index|serial> --input <label|name|0xNN>`. Writes to stdout and returns exit codes (0 success, 1 bad arguments, 2 monitor not found, 3 DDC failure). Needs console attach (`AttachConsole(ATTACH_PARENT_PROCESS)`) because the app is a WinExe.
-- [ ] 3.6 Logging to `%LOCALAPPDATA%\DisplaySelector\logs\`.
-- [ ] 3.7 App icon (`.ico`) for the tray, the exe and the installer.
+  - Verified on the real monitor in dark mode (system is dark): clicked HDMI 1, monitor switched and highlight moved; clicked DisplayPort 1, switched back. Focus-loss hide verified. Light mode not separately screenshot-tested; uses Fluent dynamic resource brushes. Footer has Refresh/Settings in addition to the tray menu.
+- [x] 3.4 Settings window: rename and hide inputs, add an input by hex value, "Start with Windows" (writes the `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value), "Re-query monitor". (Verified via UI: renamed HDMI 1 to "Work laptop", hid HDMI 2, added 0x90 "Gaming PC"; Start with Windows wrote then removed the Run value; Re-query refreshed the cached capabilities timestamp.)
+- [x] 3.5 CLI: `--list`, `--monitor <index|serial> --input <label|name|0xNN>`. Writes to stdout and returns exit codes (0 success, 1 bad arguments, 2 monitor not found, 3 DDC failure). Needs console attach (`AttachConsole(ATTACH_PARENT_PROCESS)`) because the app is a WinExe. (Verified: --list clean on stdout, exit 0; bad args 1; unknown monitor 2; label/hex switching both directions on the real monitor; console logs go to stderr. Exit 3 path is wired to `DdcException` and covered by unit tests, not triggered on hardware.)
+- [x] 3.6 Logging to `%LOCALAPPDATA%\DisplaySelector\logs\`. (Microsoft.Extensions.Logging console + simple file sink; file verified at `%LOCALAPPDATA%\DisplaySelector\logs\displayselector.log`.)
+- [x] 3.7 App icon (`.ico`) for the tray, the exe and the installer. (`Assets/app.ico`, multi-size 16/32/48/256; used by tray, windows and ApplicationIcon; installer in Phase 4.)
 
-**Exit criteria:** on the real monitor, switching works from the flyout and from the CLI; labels survive a restart.
+**Exit criteria:** on the real monitor, switching works from the flyout and from the CLI; labels survive a restart. — Met: flyout click and CLI both switched HDMI 1 and back to DisplayPort 1; "Work laptop"/"Gaming PC"/hidden HDMI 2 survived an app restart.
 
 ---
 

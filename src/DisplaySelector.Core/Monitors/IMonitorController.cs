@@ -14,6 +14,7 @@ public interface IMonitorController
 
 public sealed record MonitorInfo(
     string Id,
+    string Key,
     string Model,
     string Serial,
     IReadOnlyList<MonitorInput> Inputs,
